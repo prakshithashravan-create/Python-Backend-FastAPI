@@ -62,3 +62,13 @@ class ProjectResponse(BaseModel):
     target_end_date: date | None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class AIChatRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=1000)
+
+
+class AIChatResponse(BaseModel):
+    project_id: int
+    question: str
+    answer: str
