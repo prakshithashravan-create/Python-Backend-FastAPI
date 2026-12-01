@@ -1,43 +1,43 @@
 # AI Project Management Copilot
 
-A Python-based project management backend built with FastAPI and SQLite. The current milestone provides project and task CRUD foundations, project progress analytics, and a rule-based risk analysis endpoint. AI-powered explanations and recommendations are planned for a later milestone.
+A Python project-management API built with FastAPI, SQLAlchemy, and SQLite. It combines project/task management, progress analytics, deterministic risk rules, and local LLM-powered project Q&A using Ollama.
 
 ## Current capabilities
 
 - Create and retrieve projects
-- Create and retrieve tasks associated with a project
-- Partially update task fields with status and priority validation
-- Calculate project task completion metrics
-- Identify overdue tasks, approaching deadlines, and high-priority tasks
+- Create, retrieve, and partially update project tasks
+- Calculate project progress and task status metrics
+- Flag overdue tasks, approaching deadlines, and high-priority work using deterministic rules
+- Generate project summaries and rule-based recommendations
+- Ask natural-language questions about project data using a locally running LLM
 - Interactive API documentation through Swagger UI
 
 ## Technology stack
 
 - Python 3.12
 - FastAPI and Uvicorn
-- SQLAlchemy
-- SQLite
+- SQLAlchemy and SQLite
 - Pydantic
-- Pytest and HTTPX (test dependencies)
+- Ollama with Llama 3.2 3B
+- HTTPX
+- Pytest
 
 ## Project structure
 
 ```text
 .
-├── backend/
-│   └── app/
+├── backend/app/
+│   ├── __init__.py
+│   ├── main.py
+│   ├── database.py
+│   ├── models.py
+│   ├── schemas.py
+│   └── services/
 │       ├── __init__.py
-│       ├── main.py
-│       ├── database.py
-│       ├── models.py
-│       ├── schemas.py
-│       └── services/
-│           ├── __init__.py
-│           └── risk_engine.py
+│       ├── ai_agent.py
+│       └── risk_engine.py
 ├── data/
-│   └── .gitkeep
 ├── tests/
-│   └── test_api.py
 ├── .env.example
 ├── .gitignore
 └── requirements.txt
@@ -56,34 +56,31 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-macOS/Linux:
+### 2. Install Python dependencies
 
-```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-```
-
-### 2. Install dependencies
-
-```bash
-python -m pip install --upgrade pip
+```powershell
 python -m pip install -r requirements.txt
 ```
 
-### 3. Start the API
+### 3. Install and prepare Ollama
+
+Install Ollama for Windows from https://ollama.com/download/windows, then download the model:
+
+```powershell
+ollama pull llama3.2:3b
+```
+
+Ensure Ollama is running locally. The application calls its generation API at `http://localhost:11434/api/generate`.
+
+### 4. Start the API
 
 Run from the repository root:
 
-```bash
+```powershell
 python -m uvicorn app.main:app --reload --app-dir backend
 ```
 
-Open:
-
-- API root: http://127.0.0.1:8000/
-- Health check: http://127.0.0.1:8000/health
-- Swagger UI: http://127.0.0.1:8000/docs
-- OpenAPI schema: http://127.0.0.1:8000/openapi.json
+Open http://127.0.0.1:8000/docs for Swagger UI.
 
 The SQLite database is created at `data/project_management.db` when the application starts.
 
@@ -95,73 +92,51 @@ The SQLite database is created at `data/project_management.db` when the applicat
 | GET | `/health` | Health check |
 | POST | `/projects` | Create a project |
 | GET | `/projects` | List projects |
-| GET | `/projects/{project_id}` | Retrieve one project |
+| GET | `/projects/{project_id}` | Retrieve a project |
 | POST | `/projects/{project_id}/tasks` | Create a task |
-| GET | `/projects/{project_id}/tasks` | List a project's tasks |
-| PATCH | `/tasks/{task_id}` | Partially update a task |
+| GET | `/projects/{project_id}/tasks` | List project tasks |
+| PATCH | `/tasks/{task_id}` | Update a task |
 | GET | `/projects/{project_id}/analytics` | Project progress metrics |
 | GET | `/projects/{project_id}/risks` | Rule-based risk analysis |
+| GET | `/projects/{project_id}/ai/summary` | Project summary |
+| GET | `/projects/{project_id}/ai/recommendations` | Rule-based recommendations |
+| POST | `/projects/{project_id}/ai/chat` | Ask the local LLM about a project |
 
-### Example: create a project
-
-```json
-{
-  "name": "Shell Smart PMO",
-  "description": "AI-powered project management platform",
-  "owner": "Project Manager",
-  "start_date": "2026-12-01",
-  "target_end_date": "2027-03-31"
-}
-```
-
-### Example: create a task
-
-Use the project ID returned by the create-project endpoint:
+### Example AI chat request
 
 ```json
 {
-  "title": "Complete API integration",
-  "description": "Integrate project management APIs",
-  "assigned_to": "Developer A",
-  "priority": "High",
-  "due_date": "2026-12-15"
+  "question": "Analyse the project tasks, identify delivery risks, and recommend corrective actions."
 }
 ```
 
-### Task values
-
-- Status: `Not Started`, `In Progress`, `Completed`, `Blocked`
-- Priority: `Low`, `Medium`, `High`
-
-New tasks default to `Not Started`; projects default to `Planning`.
+Send this body to `POST /projects/{project_id}/ai/chat`.
 
 ## Risk engine behavior
 
-The current risk engine uses deterministic business rules, not an AI model:
+The risk engine uses deterministic rules, not an LLM:
 
-- An incomplete task with a due date earlier than the current date is flagged as **High** severity (overdue).
-- An incomplete task due within the next seven days, including today, is flagged as **Medium** severity (upcoming deadline).
-- An incomplete task marked **High** priority receives a **Medium** severity priority flag.
-- Completed tasks are excluded from risk analysis.
+- An incomplete task with a due date earlier than today is flagged High severity.
+- An incomplete task due within the next seven days is flagged Medium severity.
+- An incomplete task marked High priority receives a Medium severity flag.
+- Completed tasks are excluded.
 
-A task may produce more than one risk record when multiple rules apply. Recommendations are rule-based suggestions and should be reviewed by a project manager.
+A task can produce more than one risk record. Project managers should review recommendations before acting.
 
-## Project analytics
+## AI behavior and limitations
 
-The analytics endpoint returns total, completed, pending, in-progress, and blocked task counts, plus completion percentage. Completion percentage is calculated as completed tasks divided by total tasks; an empty project returns 0%.
+The chat endpoint sends the selected project's stored metadata and tasks to the local Ollama model. The prompt instructs the model to use only the supplied context and acknowledge missing information. LLM responses can still be inaccurate and should be reviewed; they are decision support, not an authoritative project record.
+
+The deterministic summary and recommendation methods are separate from the generative chat endpoint.
 
 ## Run tests
 
-```bash
-python -m pytest -q
+```powershell
+python -m pytest -v
 ```
-
-## Current scope and next steps
-
-This repository represents the working backend foundation. The current implementation does not yet connect to Azure AI Foundry or implement an LLM-based agent. Planned enhancements include richer task lifecycle operations, automated tests, an AI agent for project Q&A and recommendations, and a Streamlit dashboard.
 
 ## Security notes
 
-- Do not commit `.env` files, API keys, credentials, or real company/project data.
-- The sample project data in this README is fictional.
-- SQLite data files are excluded from version control.
+- Do not commit API keys, credentials, local database files, or confidential project information.
+- Ollama runs locally; this project does not require an OpenAI API key for the current LLM integration.
+- Use fictional/sample data in a public portfolio repository.
